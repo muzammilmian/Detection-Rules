@@ -1,0 +1,21 @@
+index="win10_indexer" source="WinEventLog:Microsoft-Windows-Sysmon/Operational" 
+    (Image="*WMIC.exe" AND CommandLine="*shadowcopy*call*create*Volume*")
+    OR
+    (EventCode=1 AND Image="*vssadmin.exe" AND (CommandLine="*list*" OR CommandLine="*delete*" OR CommandLine="*resize*"))
+    | eval parent_key = coalesce(ParentProcessGuid, ParentProcessId)
+    | transaction parent_key maxspan=3m
+    | search
+    (Image="*WMIC.exe" AND CommandLine="*shadowcopy*call*create*Volume*")
+    AND 
+    (EventCode=1 AND Image="*vssadmin.exe" AND (CommandLine="*list*" OR CommandLine="*delete*" OR CommandLine="*resize*"))
+    | eval parent_image_name = replace(ParentImage, "^.*\\\\", "")
+    | eval parent_image_name_lower = lower(parent_image_name)
+    | join parent_image_name_lower type=left [
+    search index="win10_indexer" source="WinEventLog:Microsoft-Windows-Sysmon/Operational" EventCode=13 TargetObject="*\\Root\\InventoryApplicationFile*"
+    | rex field=TargetObject "InventoryApplicationFile\\\\(?<target_filename>[^|\\\\]+)"
+    | eval target_filename_lower = lower(target_filename)
+    | eval parent_image_name_lower = target_filename_lower
+    | table target_filename_lower TargetObject _time EventCode parent_image_name_lower
+]
+| eval registry_key_added = if(isnotnull(target_filename_lower), "yes", "no")
+| table _time, ParentProcessGuid, EventCode, Image, CommandLine, ParentCommandLine, ParentProcessId, ParentImage, parent_image_name_lower, registry_key_added, TargetObject, target_filename_lower

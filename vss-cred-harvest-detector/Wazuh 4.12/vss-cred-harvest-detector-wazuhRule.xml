@@ -1,0 +1,57 @@
+
+<group name="windows,sysmon,credential_harvest">
+
+  <!-- 1) PowerShell execution policy bypass -->
+  <rule id="100206" level="10">
+    <if_sid>92028</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)ExecutionPolicy bypass|exec bypass</field>
+    <description>PowerShell execution policy set to bypass or similar execution flags (possible staging or script execution).</description>
+    <mitre>
+      <id>T1059.001</id>
+    </mitre>
+    <group>cred_harvest_base,powershell_bypass</group>
+  </rule>
+
+  <!-- 3) Detect WMIC shadowcopy creation -->
+  <rule id="100207" level="8" overwrite="yes">
+    <if_sid>61603</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)WMIC\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)shadowcopy call create Volume</field>
+    <description>WMIC called to create Volume Shadow Copy (e.g., "shadowcopy call create Volume=C:")
+    Parent image: $(win.eventdata.parentImage)
+    Command Line : $(CommandLine)
+    </description>
+    <mitre>
+      <id>T1560.001</id>
+    </mitre>
+    <group>cred_harvest_base,wmic_create_vol</group>
+  </rule>
+
+  <!-- 4) Detect vssadmin listing or deleting shadows -->
+  <rule id="100208" level="8">
+    <if_sid>61603</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)vssadmin\.exe$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i).*\b(list shadows|delete shadows|create shadow|delete shadow)\b</field>
+    <description>vssadmin used to list/create/delete Volume Shadow Copies.</description>
+    <mitre>
+      <id>T1560.001</id>
+      <id>T1218</id>
+    </mitre>
+    <group>cred_harvest_base,vssadmin_shadow_copy</group>
+  </rule>
+
+  <!-- 5) High-confidence correlation rule: PowerShell (bypassed/high integrity) + WMIC/vssadmin sequence  -->
+    <!-- Correlation rule for multiple vssadmin shadow copy operations -->
+    <rule id="100209" level="12" frequency="4" timeframe="20">
+        <if_matched_group>cred_harvest_base</if_matched_group>
+      <same_field>win.eventdata.parentProcessGuid</same_field>
+      <description>HIGH: Possible registry-hive extraction via Volume Shadow Copy  (WMIC/vssadmin) using parent process: $(win.eventdata.parentCommandLine)</description>
+      <mitre>
+        <id>T1003</id>
+        <id>T1003.002</id>
+        <id>T1560.001</id>
+        <id>T1218</id>
+      </mitre>
+    </rule>
+
+</group>
